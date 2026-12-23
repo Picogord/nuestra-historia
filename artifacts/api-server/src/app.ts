@@ -42,7 +42,7 @@ app.use("/api", router);
 // This keeps authentication cookies same-site and avoids a second hosting service.
 const frontendDirectory = path.resolve(
   process.cwd(),
-  "artifacts/nuestra-historia/dist/public",
+  "../nuestra-historia/dist/public",
 );
 const frontendEntry = path.join(frontendDirectory, "index.html");
 if (existsSync(frontendEntry)) {
