@@ -478,6 +478,314 @@ function FamilyModule({ path }: { path: string }) {
   </div></FamilyShell>;
 }
 
+
+type FamilyUpdate = {
+  id: string;
+  title: string;
+  body: string;
+  created_at: string;
+  updated_at: string;
+};
+
+function FamilyUpdates() {
+  const user = useGetCurrentUser({
+    query: {
+      queryKey: getGetCurrentUserQueryKey(),
+      retry: false,
+    },
+  });
+
+  const isAdmin = user.data?.role === 'admin';
+
+  const [items, setItems] = useState<FamilyUpdate[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [editing, setEditing] = useState<string | null>(null);
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [formOpen, setFormOpen] = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    setError('');
+
+    try {
+      const response = await fetch('/api/family-updates', {
+        credentials: 'include',
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data?.error || 'No se pudieron cargar las actualizaciones.');
+      }
+
+      setItems(Array.isArray(data.items) ? data.items : []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudieron cargar las actualizaciones.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const beginAdd = () => {
+    setEditing(null);
+    setTitle('');
+    setBody('');
+    setError('');
+    setNotice('');
+    setFormOpen(true);
+  };
+
+  const beginEdit = (item: FamilyUpdate) => {
+    setEditing(item.id);
+    setTitle(item.title);
+    setBody(item.body);
+    setError('');
+    setNotice('');
+    setFormOpen(true);
+  };
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    setError('');
+    setNotice('');
+
+    if (title.trim().length < 2 || !body.trim()) {
+      setError('Escribe un título y el contenido de la actualización.');
+      return;
+    }
+
+    setSaving(true);
+
+    try {
+      const response = await fetch(
+        editing ? `/api/family-updates/${editing}` : '/api/family-updates',
+        {
+          method: editing ? 'PATCH' : 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: title.trim(),
+            body: body.trim(),
+          }),
+        },
+      );
+
+      const data = response.status === 204 ? null : await response.json();
+
+      if (!response.ok) {
+        throw new Error(data?.error || 'No se pudo guardar la actualización.');
+      }
+
+      setFormOpen(false);
+      setEditing(null);
+      setTitle('');
+      setBody('');
+      setNotice(editing ? 'La actualización se modificó correctamente.' : 'La actualización se publicó correctamente.');
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo guardar la actualización.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async (item: FamilyUpdate) => {
+    if (!window.confirm(`¿Eliminar «${item.title}»? Esta acción no se puede deshacer.`)) {
+      return;
+    }
+
+    setError('');
+    setNotice('');
+
+    try {
+      const response = await fetch(`/api/family-updates/${item.id}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data?.error || 'No se pudo eliminar la actualización.');
+      }
+
+      setNotice('La actualización se eliminó.');
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo eliminar la actualización.');
+    }
+  };
+
+  return (
+    <FamilyShell currentTitle="Actualizaciones">
+      <div className="content-area page-enter family-updates-page">
+        <div className="admin-heading">
+          <div>
+            <span className="eyebrow">NOVEDADES DE NUESTRA HISTORIA</span>
+            <h1 className="serif">Actualizaciones</h1>
+            <p>Un espacio para conocer los cambios y novedades de nuestro lugar familiar.</p>
+          </div>
+
+          {isAdmin && (
+            <button className="btn btn-primary" onClick={beginAdd}>
+              <Plus size={17} /> Nueva actualización
+            </button>
+          )}
+        </div>
+
+        {notice && (
+          <div className="notice-inline" role="status">
+            <Check size={17} /> {notice}
+            <button className="icon-button" onClick={() => setNotice('')} aria-label="Cerrar aviso">
+              <X size={16} />
+            </button>
+          </div>
+        )}
+
+        {error && (
+          <div className="form-error" role="alert">
+            <AlertCircle size={16} /> {error}
+            <button className="table-action" onClick={() => void load()}>
+              Reintentar
+            </button>
+          </div>
+        )}
+
+        {loading ? (
+          <div className="account-skeletons">
+            <div /><div /><div />
+          </div>
+        ) : items.length === 0 ? (
+          <div className="empty-accounts">
+            <div className="empty-icon"><Bell /></div>
+            <h2 className="serif">Todavía no hay actualizaciones.</h2>
+            <p>Cuando se publique alguna novedad, aparecerá aquí para toda la familia.</p>
+            {isAdmin && (
+              <button className="btn btn-primary" onClick={beginAdd}>
+                <Plus size={17} /> Publicar la primera
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="family-updates-list">
+            {items.map(item => (
+              <article className="family-update-card" key={item.id}>
+                <div className="family-update-date">
+                  <Clock3 size={14} />
+                  {formatDate(item.created_at)}
+                  {item.updated_at !== item.created_at && (
+                    <span> · Editada</span>
+                  )}
+                </div>
+
+                <h2 className="serif">{item.title}</h2>
+
+                <p className="family-update-body">{item.body}</p>
+
+                {isAdmin && (
+                  <div className="family-record-actions">
+                    <button className="table-action" onClick={() => beginEdit(item)}>
+                      <Pencil size={15} /> Editar
+                    </button>
+                    <button className="table-action danger" onClick={() => void remove(item)}>
+                      <Trash2 size={15} /> Eliminar
+                    </button>
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+
+        {formOpen && isAdmin && (
+          <div
+            className="dialog-backdrop"
+            role="presentation"
+            onMouseDown={e => {
+              if (e.target === e.currentTarget && !saving) setFormOpen(false);
+            }}
+          >
+            <section className="dialog" role="dialog" aria-modal="true" aria-labelledby="update-dialog-title">
+              <button
+                className="dialog-close icon-button"
+                onClick={() => setFormOpen(false)}
+                aria-label="Cerrar"
+                disabled={saving}
+              >
+                <X />
+              </button>
+
+              <span className="eyebrow">
+                {editing ? 'MODIFICAR PUBLICACIÓN' : 'NUEVA PUBLICACIÓN'}
+              </span>
+
+              <h2 className="serif" id="update-dialog-title">
+                {editing ? 'Editar actualización' : 'Compartir una novedad'}
+              </h2>
+
+              <form className="auth-form" onSubmit={save}>
+                <label>
+                  Título
+                  <input
+                    className="field"
+                    value={title}
+                    onChange={e => setTitle(e.target.value)}
+                    maxLength={160}
+                    minLength={2}
+                    required
+                    placeholder="Ej. Nuevas mejoras en el árbol familiar"
+                  />
+                </label>
+
+                <label>
+                  Contenido
+                  <textarea
+                    className="field"
+                    rows={7}
+                    value={body}
+                    onChange={e => setBody(e.target.value)}
+                    maxLength={20000}
+                    required
+                    placeholder="Cuéntale a la familia qué ha cambiado o qué hay de nuevo..."
+                  />
+                </label>
+
+                {error && (
+                  <div className="form-error" role="alert">
+                    <AlertCircle size={16} /> {error}
+                  </div>
+                )}
+
+                <div className="dialog-actions">
+                  <button
+                    type="button"
+                    className="btn btn-soft"
+                    onClick={() => setFormOpen(false)}
+                    disabled={saving}
+                  >
+                    Cancelar
+                  </button>
+                  <button className="btn btn-primary" type="submit" disabled={saving}>
+                    {saving ? 'Guardando…' : editing ? 'Guardar cambios' : 'Publicar'}
+                  </button>
+                </div>
+              </form>
+            </section>
+          </div>
+        )}
+      </div>
+    </FamilyShell>
+  );
+}
+
+
 function AccountsAdmin() {
   const client = useQueryClient();
   const current = useGetCurrentUser({ query: { queryKey: getGetCurrentUserQueryKey(), retry: false } });
@@ -544,6 +852,7 @@ function AppRouter() {
     <Route path="/ingresar"><AuthPage mode="login" /></Route>
     <Route path="/configurar"><AuthPage mode="setup" /></Route>
     <Route path="/familia"><Protected><FamilyHome /></Protected></Route>
+    <Route path="/actualizaciones"><Protected><FamilyUpdates /></Protected></Route>
     {moduleRoutes.map(mod => <Route key={mod.path} path={mod.path}><Protected><FamilyModule path={mod.path} /></Protected></Route>)}
     <Route path="/administracion"><AccountsAdmin /></Route>
     <Route component={NotFound} />
