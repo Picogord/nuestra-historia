@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Nuestra Historia"
+description = "Un espacio privado para que 15 familiares puedan reunirse alrededor de su historia, con acceso de miembros y una administración familiar protegida."
+version = "1.0.0"
+id = "artifacts/nuestra-historia"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 23261
+
+[services.development]
+run = "pnpm --filter @workspace/nuestra-historia run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/nuestra-historia", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/nuestra-historia/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "23261"
+BASE_PATH = "/"
