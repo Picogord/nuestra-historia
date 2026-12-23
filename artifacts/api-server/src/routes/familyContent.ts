@@ -1,105 +1,142 @@
-import { Router, type IRouter } from "express";
-import { and, asc, desc, eq } from "drizzle-orm";
-import {
-  db, familyPeopleTable, familyRelationshipsTable,
-  familyStoriesTable, familyEventsTable,
-} from "@workspace/db";
-import { requireFamilyAuth, requireSameOrigin } from "../middlewares/familyAuth";
+import { Router, type IRouter, type Request, type Response } from "express";
+import { randomUUID } from "node:crypto";
+import { pool } from "@workspace/db";
+import { requireFamilyAuth, requireFamilyAdmin, requireSameOrigin } from "../middlewares/familyAuth";
 
 const router: IRouter = Router();
-const validDate = (value: unknown) => value === null || value === undefined || (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)));
-const clean = (value: unknown, max: number) => typeof value === "string" ? value.trim().slice(0, max) : "";
-const ownerOrAdmin = (ownerId: string | null, user: { id: string; role: string }) => user.role === "admin" || ownerId === user.id;
-
-// Árbol familiar
-router.get("/content/people", requireFamilyAuth, async (_req, res) => {
-  const people = await db.select().from(familyPeopleTable).orderBy(asc(familyPeopleTable.fullName));
-  const relationships = await db.select().from(familyRelationshipsTable);
-  res.json({ people, relationships });
-});
-router.post("/content/people", requireSameOrigin, requireFamilyAuth, async (req, res) => {
-  const fullName = clean(req.body?.fullName, 120);
-  const birthDate = req.body?.birthDate || null;
-  const deathDate = req.body?.deathDate || null;
-  const notes = clean(req.body?.notes, 2000) || null;
-  if (fullName.length < 2 || !validDate(birthDate) || !validDate(deathDate) || (birthDate && deathDate && deathDate < birthDate)) {
-    res.status(400).json({ error: "Revisa el nombre y las fechas de la persona." }); return;
+type ModuleName = "people" | "relationships" | "stories" | "events" | "photos";
+const TABLES: Record<ModuleName, string> = {
+  people: "family_people", relationships: "family_relationships", stories: "family_stories",
+  events: "family_events", photos: "family_photos",
+};
+const FIELDS: Record<Exclude<ModuleName, "photos">, { input: string; column: string }[]> = {
+  people: [{ input: "full_name", column: "full_name" }, { input: "birth_date", column: "birth_date" }, { input: "death_date", column: "death_date" }, { input: "notes", column: "notes" }],
+  relationships: [{ input: "person_id", column: "person_id" }, { input: "related_person_id", column: "related_person_id" }, { input: "relationship_type", column: "relationship_type" }],
+  stories: [{ input: "title", column: "title" }, { input: "content", column: "body" }, { input: "event_date", column: "event_date" }],
+  events: [{ input: "title", column: "title" }, { input: "description", column: "description" }, { input: "event_date", column: "event_date" }, { input: "event_type", column: "event_type" }],
+};
+const REQUIRED: Record<Exclude<ModuleName, "photos">, string[]> = {
+  people: ["full_name"], relationships: ["person_id", "related_person_id", "relationship_type"],
+  stories: ["title", "content"], events: ["title", "event_date"],
+};
+const OWNER: Record<ModuleName, string> = {
+  people: "created_by_account_id", relationships: "created_by_account_id", stories: "author_account_id",
+  events: "created_by_account_id", photos: "uploaded_by_account_id",
+};
+function moduleName(value: string): ModuleName | null { return value in TABLES ? value as ModuleName : null; }
+function currentUser(res: Response) { return res.locals.familyUser as { id: string; role: "admin" | "member" }; }
+function storageConfig() {
+  const url = process.env.SUPABASE_URL?.replace(/\/$/, "");
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const bucket = process.env.SUPABASE_STORAGE_BUCKET || "family-photos";
+  if (!url || !key) throw new Error("Falta configurar SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY en Render para habilitar la galería de fotografías.");
+  return { url, key, bucket };
+}
+function validBody(body: unknown, fields: { input: string; column: string }[]) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const source = body as Record<string, unknown>;
+  const result: { input: string; column: string; value: string | null }[] = [];
+  for (const field of fields) if (field.input in source) {
+    const value = source[field.input];
+    if (value !== null && typeof value !== "string") return null;
+    result.push({ ...field, value: value === "" ? null : value as string | null });
   }
-  const [person] = await db.insert(familyPeopleTable).values({ fullName, birthDate, deathDate, notes, createdByAccountId: res.locals.familyUser.id }).returning();
-  res.status(201).json(person);
-});
-router.patch("/content/people/:id", requireSameOrigin, requireFamilyAuth, async (req, res) => {
-  const [existing] = await db.select().from(familyPeopleTable).where(eq(familyPeopleTable.id, req.params.id)).limit(1);
-  if (!existing) { res.status(404).json({ error: "No encontramos a esa persona." }); return; }
-  if (!ownerOrAdmin(existing.createdByAccountId, res.locals.familyUser)) { res.status(403).json({ error: "No tienes permiso para modificar este registro." }); return; }
-  const fullName = clean(req.body?.fullName, 120);
-  const birthDate = req.body?.birthDate || null;
-  const deathDate = req.body?.deathDate || null;
-  const notes = clean(req.body?.notes, 2000) || null;
-  if (fullName.length < 2 || !validDate(birthDate) || !validDate(deathDate) || (birthDate && deathDate && deathDate < birthDate)) { res.status(400).json({ error: "Revisa el nombre y las fechas." }); return; }
-  const [person] = await db.update(familyPeopleTable).set({ fullName, birthDate, deathDate, notes, updatedAt: new Date() }).where(eq(familyPeopleTable.id, existing.id)).returning();
-  res.json(person);
-});
-router.delete("/content/people/:id", requireSameOrigin, requireFamilyAuth, async (req, res) => {
-  if (res.locals.familyUser.role !== "admin") { res.status(403).json({ error: "Solo administración puede eliminar personas." }); return; }
-  const deleted = await db.delete(familyPeopleTable).where(eq(familyPeopleTable.id, req.params.id)).returning({ id: familyPeopleTable.id });
-  if (!deleted.length) { res.status(404).json({ error: "No encontramos a esa persona." }); return; }
-  res.status(204).end();
-});
-router.post("/content/relationships", requireSameOrigin, requireFamilyAuth, async (req, res) => {
-  const { personId, relatedPersonId, relationshipType } = req.body ?? {};
-  if (typeof personId !== "string" || typeof relatedPersonId !== "string" || personId === relatedPersonId || !["parent", "child", "spouse", "sibling"].includes(relationshipType)) { res.status(400).json({ error: "Selecciona dos personas distintas y un parentesco válido." }); return; }
-  const [relationship] = await db.insert(familyRelationshipsTable).values({ personId, relatedPersonId, relationshipType, createdByAccountId: res.locals.familyUser.id }).onConflictDoNothing().returning();
-  if (!relationship) { res.status(409).json({ error: "Ese vínculo ya existe." }); return; }
-  res.status(201).json(relationship);
-});
-router.delete("/content/relationships/:id", requireSameOrigin, requireFamilyAuth, async (req, res) => {
-  if (res.locals.familyUser.role !== "admin") { res.status(403).json({ error: "Solo administración puede eliminar vínculos." }); return; }
-  await db.delete(familyRelationshipsTable).where(eq(familyRelationshipsTable.id, req.params.id)); res.status(204).end();
+  return result;
+}
+function fail(res: Response, error: unknown) {
+  const message = error instanceof Error && error.message.startsWith("Falta configurar") ? error.message : "No se pudo completar la operación. Revisa la conexión e inténtalo de nuevo.";
+  res.status(500).json({ error: message });
+}
+async function signedPhotoUrl(path: string) {
+  const { url, key, bucket } = storageConfig();
+  const response = await fetch(`${url}/storage/v1/object/sign/${encodeURIComponent(bucket)}/${path.split("/").map(encodeURIComponent).join("/")}`, {
+    method: "POST", headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: 3600 }),
+  });
+  if (!response.ok) throw new Error("No se pudo abrir una fotografía de la galería.");
+  const data = await response.json() as { signedURL?: string };
+  if (!data.signedURL) throw new Error("Supabase no devolvió el enlace privado de la fotografía.");
+  return data.signedURL.startsWith("http") ? data.signedURL : `${url}/storage/v1${data.signedURL}`;
+}
+
+router.get("/family-content/:module", requireFamilyAuth, async (req, res) => {
+  const name = moduleName(req.params.module);
+  if (!name) { res.status(404).json({ error: "Módulo no encontrado." }); return; }
+  try {
+    const result = await pool.query(`SELECT * FROM ${TABLES[name]} ORDER BY created_at DESC`);
+    if (name === "photos") {
+      const items = await Promise.all(result.rows.map(async (row) => ({ ...row, created_by: row[OWNER[name]], image_url: await signedPhotoUrl(row.storage_path) })));
+      res.json({ items }); return;
+    }
+    res.json({ items: result.rows.map((row) => ({ ...row, created_by: row[OWNER[name]], ...(name === "stories" ? { content: row.body } : {}) })) });
+  } catch (error) { fail(res, error); }
 });
 
-// Historias
-router.get("/content/stories", requireFamilyAuth, async (_req, res) => res.json(await db.select().from(familyStoriesTable).orderBy(desc(familyStoriesTable.createdAt))));
-router.post("/content/stories", requireSameOrigin, requireFamilyAuth, async (req, res) => {
-  const title = clean(req.body?.title, 160), body = clean(req.body?.body, 20000), eventDate = req.body?.eventDate || null;
-  if (title.length < 2 || !body || !validDate(eventDate)) { res.status(400).json({ error: "Añade un título y el relato de la historia." }); return; }
-  const [story] = await db.insert(familyStoriesTable).values({ title, body, eventDate, authorAccountId: res.locals.familyUser.id }).returning(); res.status(201).json(story);
-});
-router.patch("/content/stories/:id", requireSameOrigin, requireFamilyAuth, async (req, res) => {
-  const [old] = await db.select().from(familyStoriesTable).where(eq(familyStoriesTable.id, req.params.id)).limit(1);
-  if (!old) { res.status(404).json({ error: "Historia no encontrada." }); return; }
-  if (!ownerOrAdmin(old.authorAccountId, res.locals.familyUser)) { res.status(403).json({ error: "Solo quien la escribió o administración puede editarla." }); return; }
-  const title = clean(req.body?.title, 160), body = clean(req.body?.body, 20000), eventDate = req.body?.eventDate || null;
-  if (title.length < 2 || !body || !validDate(eventDate)) { res.status(400).json({ error: "Revisa el título, el relato y la fecha." }); return; }
-  const [story] = await db.update(familyStoriesTable).set({ title, body, eventDate, updatedAt: new Date() }).where(eq(familyStoriesTable.id, old.id)).returning(); res.json(story);
-});
-router.delete("/content/stories/:id", requireSameOrigin, requireFamilyAuth, async (req, res) => {
-  const [old] = await db.select().from(familyStoriesTable).where(eq(familyStoriesTable.id, req.params.id)).limit(1);
-  if (!old) { res.status(404).json({ error: "Historia no encontrada." }); return; }
-  if (!ownerOrAdmin(old.authorAccountId, res.locals.familyUser)) { res.status(403).json({ error: "No tienes permiso para eliminarla." }); return; }
-  await db.delete(familyStoriesTable).where(eq(familyStoriesTable.id, old.id)); res.status(204).end();
+router.post("/family-content/:module", requireSameOrigin, requireFamilyAuth, async (req, res) => {
+  const name = moduleName(req.params.module);
+  if (!name) { res.status(404).json({ error: "Módulo no encontrado." }); return; }
+  try {
+    if (name === "photos") {
+      const { title, description, image_data, mime_type } = req.body ?? {};
+      if (typeof title !== "string" || title.trim().length < 2 || typeof image_data !== "string" || !/^data:image\/(jpeg|png|webp|gif);base64,/.test(image_data) || typeof mime_type !== "string") {
+        res.status(400).json({ error: "Selecciona una imagen JPG, PNG, WEBP o GIF y escribe un título." }); return;
+      }
+      const imageMatch = image_data.match(/^data:(image\/(?:jpeg|png|webp|gif));base64,/);
+      if (!imageMatch || imageMatch[1] !== mime_type) { res.status(400).json({ error: "El formato de la fotografía no es válido." }); return; }
+      const raw = image_data.slice(image_data.indexOf(",") + 1);
+      const bytes = Buffer.from(raw, "base64");
+      if (!bytes.length || bytes.length > 10 * 1024 * 1024) { res.status(400).json({ error: "La fotografía debe pesar como máximo 10 MB." }); return; }
+      const { url, key, bucket } = storageConfig();
+      const extension = mime_type === "image/jpeg" ? "jpg" : mime_type.split("/")[1];
+      const path = `${currentUser(res).id}/${randomUUID()}.${extension}`;
+      const upload = await fetch(`${url}/storage/v1/object/${encodeURIComponent(bucket)}/${path.split("/").map(encodeURIComponent).join("/")}`, {
+        method: "POST", headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": mime_type, "x-upsert": "false" }, body: bytes,
+      });
+      if (!upload.ok) { const detail = await upload.text(); throw new Error(`No se pudo subir la fotografía. Revisa que exista el bucket privado «${bucket}». ${detail.slice(0,180)}`); }
+      const saved = await pool.query(`INSERT INTO family_photos (title, description, storage_path, mime_type, file_size, uploaded_by_account_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`, [title.trim(), typeof description === "string" ? description : null, path, mime_type, bytes.length, currentUser(res).id]);
+      res.status(201).json({ ...saved.rows[0], image_url: await signedPhotoUrl(path) }); return;
+    }
+    const fields = FIELDS[name];
+    const values = validBody(req.body, fields);
+    if (!values || REQUIRED[name].some((key) => !values.find((v) => v.input === key)?.value?.trim())) { res.status(400).json({ error: "Completa los campos obligatorios." }); return; }
+    const columns = [...values.map((v) => v.column), OWNER[name]];
+    const params = [...values.map((v) => v.value), currentUser(res).id];
+    const placeholders = params.map((_, i) => `$${i + 1}`).join(", ");
+    const result = await pool.query(`INSERT INTO ${TABLES[name]} (${columns.join(", ")}) VALUES (${placeholders}) RETURNING *`, params);
+    res.status(201).json({ ...result.rows[0], created_by: result.rows[0][OWNER[name]], ...(name === "stories" ? { content: result.rows[0].body } : {}) });
+  } catch (error) { fail(res, error); }
 });
 
-// Fechas familiares
-router.get("/content/events", requireFamilyAuth, async (_req, res) => res.json(await db.select().from(familyEventsTable).orderBy(asc(familyEventsTable.eventDate))));
-router.post("/content/events", requireSameOrigin, requireFamilyAuth, async (req, res) => {
-  const title = clean(req.body?.title, 160), description = clean(req.body?.description, 2000) || null, eventDate = req.body?.eventDate, eventType = req.body?.eventType || "other";
-  if (title.length < 2 || !validDate(eventDate) || !eventDate || !["birthday", "anniversary", "memorial", "other"].includes(eventType)) { res.status(400).json({ error: "Revisa el nombre, la fecha y el tipo de acontecimiento." }); return; }
-  const [event] = await db.insert(familyEventsTable).values({ title, description, eventDate, eventType, createdByAccountId: res.locals.familyUser.id }).returning(); res.status(201).json(event);
+router.patch("/family-content/:module/:id", requireSameOrigin, requireFamilyAuth, async (req, res) => {
+  const name = moduleName(req.params.module);
+  if (!name || name === "photos") { res.status(404).json({ error: "Este tipo de registro no permite esa edición." }); return; }
+  const values = validBody(req.body, FIELDS[name]);
+  if (!values?.length) { res.status(400).json({ error: "No hay cambios válidos." }); return; }
+  try {
+    const params: (string | null)[] = values.map((v) => v.value);
+    const assignments = values.map((v, i) => `${v.column} = $${i + 1}`).join(", ");
+    params.push(req.params.id);
+    let ownerClause = "";
+    if (currentUser(res).role !== "admin") { params.push(currentUser(res).id); ownerClause = ` AND ${OWNER[name]} = $${params.length}`; }
+    const result = await pool.query(`UPDATE ${TABLES[name]} SET ${assignments}, updated_at = NOW() WHERE id = $${values.length + 1}${ownerClause} RETURNING *`, params);
+    if (!result.rows[0]) { res.status(404).json({ error: "No se encontró el registro o no tienes permiso para editarlo." }); return; }
+    res.json({ ...result.rows[0], created_by: result.rows[0][OWNER[name]], ...(name === "stories" ? { content: result.rows[0].body } : {}) });
+  } catch (error) { fail(res, error); }
 });
-router.patch("/content/events/:id", requireSameOrigin, requireFamilyAuth, async (req, res) => {
-  const [old] = await db.select().from(familyEventsTable).where(eq(familyEventsTable.id, req.params.id)).limit(1);
-  if (!old) { res.status(404).json({ error: "Fecha no encontrada." }); return; }
-  if (!ownerOrAdmin(old.createdByAccountId, res.locals.familyUser)) { res.status(403).json({ error: "No tienes permiso para editarla." }); return; }
-  const title = clean(req.body?.title, 160), description = clean(req.body?.description, 2000) || null, eventDate = req.body?.eventDate, eventType = req.body?.eventType || "other";
-  if (title.length < 2 || !validDate(eventDate) || !eventDate || !["birthday", "anniversary", "memorial", "other"].includes(eventType)) { res.status(400).json({ error: "Revisa los datos del acontecimiento." }); return; }
-  const [event] = await db.update(familyEventsTable).set({ title, description, eventDate, eventType, updatedAt: new Date() }).where(eq(familyEventsTable.id, old.id)).returning(); res.json(event);
-});
-router.delete("/content/events/:id", requireSameOrigin, requireFamilyAuth, async (req, res) => {
-  const [old] = await db.select().from(familyEventsTable).where(eq(familyEventsTable.id, req.params.id)).limit(1);
-  if (!old) { res.status(404).json({ error: "Fecha no encontrada." }); return; }
-  if (!ownerOrAdmin(old.createdByAccountId, res.locals.familyUser)) { res.status(403).json({ error: "No tienes permiso para eliminarla." }); return; }
-  await db.delete(familyEventsTable).where(eq(familyEventsTable.id, old.id)); res.status(204).end();
+
+router.delete("/family-content/:module/:id", requireSameOrigin, requireFamilyAuth, requireFamilyAdmin, async (req, res) => {
+  const name = moduleName(req.params.module);
+  if (!name) { res.status(404).json({ error: "Módulo no encontrado." }); return; }
+  try {
+    if (name === "photos") {
+      const { rows } = await pool.query("SELECT storage_path FROM family_photos WHERE id = $1", [req.params.id]);
+      if (!rows[0]) { res.status(404).json({ error: "No se encontró la fotografía." }); return; }
+      const { url, key, bucket } = storageConfig();
+      await fetch(`${url}/storage/v1/object/${encodeURIComponent(bucket)}`, { method: "DELETE", headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify({ prefixes: [rows[0].storage_path] }) });
+    }
+    const result = await pool.query(`DELETE FROM ${TABLES[name]} WHERE id = $1 RETURNING id`, [req.params.id]);
+    if (!result.rows[0]) { res.status(404).json({ error: "No se encontró el registro." }); return; }
+    res.status(204).send();
+  } catch (error) { fail(res, error); }
 });
 
 export default router;

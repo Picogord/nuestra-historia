@@ -105,14 +105,14 @@ router.post("/auth/setup", requireSameOrigin, async (req, res): Promise<void> =>
   if (!configuredToken || configuredToken.length < 32) {
     res.status(503).json({
       error:
-        "La configuración inicial está pendiente. El responsable del proyecto debe configurar ADMIN_SETUP_TOKEN en las variables privadas del servicio de alojamiento.",
+        "La configuración inicial está pendiente. El administrador del proyecto debe añadir ADMIN_SETUP_TOKEN en los secretos de Replit.",
     });
     return;
   }
   if (!process.env.SESSION_SECRET) {
     res.status(503).json({
       error:
-        "Falta configurar SESSION_SECRET en las variables privadas del servicio de alojamiento antes de activar el acceso.",
+        "Falta configurar SESSION_SECRET en Replit antes de activar el acceso.",
     });
     return;
   }
@@ -203,7 +203,7 @@ router.post("/auth/login", requireSameOrigin, async (req, res): Promise<void> =>
   if (!process.env.SESSION_SECRET) {
     res.status(503).json({
       error:
-        "El acceso todavía no está configurado. El responsable del proyecto debe completar la configuración privada del servidor.",
+        "El acceso todavía no está configurado. El administrador del proyecto debe completar la configuración en Replit.",
     });
     return;
   }
