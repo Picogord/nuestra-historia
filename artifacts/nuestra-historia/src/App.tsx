@@ -34,6 +34,16 @@ function Header() {
 }
 
 function Home() {
+  const current = useGetCurrentUser({
+    query: {
+      queryKey: getGetCurrentUserQueryKey(),
+      retry: false,
+    },
+  });
+
+  if (current.isLoading) return <LoadingPage />;
+  if (current.data) return <Redirect to="/familia" />;
+
   const { data: status, isLoading, isError, refetch } = useGetAuthStatus();
   return <main className="home-page paper-grain">
     <Header />
