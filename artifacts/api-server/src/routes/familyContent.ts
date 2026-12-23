@@ -23,7 +23,17 @@ const OWNER: Record<ModuleName, string> = {
   people: "created_by_account_id", relationships: "created_by_account_id", stories: "author_account_id",
   events: "created_by_account_id", photos: "uploaded_by_account_id",
 };
-function moduleName(value: string): ModuleName | null { return value in TABLES ? value as ModuleName : null; }
+function moduleName(value: string | string[] | undefined): ModuleName | null {
+  const candidate = Array.isArray(value) ? value[0] : value;
+  return typeof candidate === "string" && Object.prototype.hasOwnProperty.call(TABLES, candidate)
+    ? candidate as ModuleName
+    : null;
+}
+
+function routeId(value: string | string[] | undefined): string | null {
+  const candidate = Array.isArray(value) ? value[0] : value;
+  return typeof candidate === "string" && candidate.length > 0 ? candidate : null;
+}
 function currentUser(res: Response) { return res.locals.familyUser as { id: string; role: "admin" | "member" }; }
 function storageConfig() {
   const url = process.env.SUPABASE_URL?.replace(/\/$/, "");
@@ -109,12 +119,14 @@ router.post("/family-content/:module", requireSameOrigin, requireFamilyAuth, asy
 router.patch("/family-content/:module/:id", requireSameOrigin, requireFamilyAuth, async (req, res) => {
   const name = moduleName(req.params.module);
   if (!name || name === "photos") { res.status(404).json({ error: "Este tipo de registro no permite esa edición." }); return; }
+  const id = routeId(req.params.id);
+  if (!id) { res.status(400).json({ error: "El registro seleccionado no es válido." }); return; }
   const values = validBody(req.body, FIELDS[name]);
   if (!values?.length) { res.status(400).json({ error: "No hay cambios válidos." }); return; }
   try {
     const params: (string | null)[] = values.map((v) => v.value);
     const assignments = values.map((v, i) => `${v.column} = $${i + 1}`).join(", ");
-    params.push(req.params.id);
+    params.push(id);
     let ownerClause = "";
     if (currentUser(res).role !== "admin") { params.push(currentUser(res).id); ownerClause = ` AND ${OWNER[name]} = $${params.length}`; }
     const result = await pool.query(`UPDATE ${TABLES[name]} SET ${assignments}, updated_at = NOW() WHERE id = $${values.length + 1}${ownerClause} RETURNING *`, params);
@@ -126,14 +138,18 @@ router.patch("/family-content/:module/:id", requireSameOrigin, requireFamilyAuth
 router.delete("/family-content/:module/:id", requireSameOrigin, requireFamilyAuth, requireFamilyAdmin, async (req, res) => {
   const name = moduleName(req.params.module);
   if (!name) { res.status(404).json({ error: "Módulo no encontrado." }); return; }
+
+  const id = routeId(req.params.id);
+  if (!id) { res.status(400).json({ error: "El registro seleccionado no es válido." }); return; }
+  
   try {
     if (name === "photos") {
-      const { rows } = await pool.query("SELECT storage_path FROM family_photos WHERE id = $1", [req.params.id]);
+      const { rows } = await pool.query("SELECT storage_path FROM family_photos WHERE id = $1", [id]);
       if (!rows[0]) { res.status(404).json({ error: "No se encontró la fotografía." }); return; }
       const { url, key, bucket } = storageConfig();
       await fetch(`${url}/storage/v1/object/${encodeURIComponent(bucket)}`, { method: "DELETE", headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify({ prefixes: [rows[0].storage_path] }) });
     }
-    const result = await pool.query(`DELETE FROM ${TABLES[name]} WHERE id = $1 RETURNING id`, [req.params.id]);
+    const result = await pool.query(`DELETE FROM ${TABLES[name]} WHERE id = $1 RETURNING id`, [id]);
     if (!result.rows[0]) { res.status(404).json({ error: "No se encontró el registro." }); return; }
     res.status(204).send();
   } catch (error) { fail(res, error); }
