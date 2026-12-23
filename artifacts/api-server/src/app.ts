@@ -3,6 +3,8 @@ import cookieParser from "cookie-parser";
 import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const app: Express = express();
 
@@ -35,5 +37,16 @@ app.use("/api", (_req, res, next) => {
 });
 
 app.use("/api", router);
+
+const publicPath = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../nuestra-historia/dist/public",
+);
+
+app.use(express.static(publicPath));
+
+app.get("/{*splat}", (_req, res) => {
+  res.sendFile(path.join(publicPath, "index.html"));
+});
 
 export default app;
