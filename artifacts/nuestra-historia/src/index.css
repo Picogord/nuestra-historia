@@ -386,3 +386,16 @@ a { color: inherit; text-decoration: none; }
     max-width: 320px;
   }
 }
+
+/* Acceso discreto a las actualizaciones */
+.updates-nav-link {
+  font-size: 0.78rem;
+  opacity: 0.82;
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+
+.updates-nav-link svg {
+  width: 15px;
+  height: 15px;
+}
