@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { Link, Redirect, Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
 import {
@@ -129,8 +129,8 @@ function AuthPage({ mode }: { mode: 'login' | 'setup' }) {
         <h2 className="serif">{isSetup ? 'Preparar el espacio' : 'Qué bueno tenerte aquí.'}</h2>
         <p className="auth-desc">{isSetup ? 'Crea la primera cuenta de administración para empezar.' : 'Ingresa con el usuario y la contraseña que te compartió la familia.'}</p>
         {!isSetup && !status.isLoading && !status.isError && !status.data?.ready ? <div className="notice" role="status"><CircleHelp size={19} /><div><b>El acceso todavía no está activado.</b><p>La persona responsable del proyecto debe completar la configuración inicial antes de que la familia pueda ingresar. <Link href="/configurar" className="inline-link">Ver los pasos</Link></p></div></div> :
-        isSetup && authUnconfigured ? <div className="notice" role="status"><CircleHelp size={19} /><div><b>La configuración todavía no está disponible.</b><p>En el panel privado del servicio de alojamiento, añade las variables que faltan. No las compartas en este formulario ni en el chat.</p><ul className="setup-instructions">{missingConfiguration.map((key) => <li key={key}>{key === 'ADMIN_SETUP_TOKEN' ? <><code>ADMIN_SETUP_TOKEN</code>: valor aleatorio de al menos 32 caracteres. Después reinicia el servidor y vuelve aquí para crear la primera cuenta de administración.</> : <><code>SESSION_SECRET</code>: valor aleatorio de al menos 32 caracteres, distinto del token de configuración. Después reinicia el servidor.</>}</li>)}</ul></div></div> :
-        isSetup && status.isError ? <div className="notice notice-error" role="alert">{errorText(status.error, 'No pudimos verificar la configuración. Comprueba que el servidor esté activo, que PostgreSQL esté disponible y que DATABASE_URL esté configurada.')}</div> :
+        isSetup && authUnconfigured ? <div className="notice" role="status"><CircleHelp size={19} /><div><b>La configuración todavía no está disponible.</b><p>En Replit, abre <strong>Tools → Secrets</strong> y añade los valores que faltan. No los compartas en este formulario ni en el chat.</p><ul className="setup-instructions">{missingConfiguration.map((key) => <li key={key}>{key === 'ADMIN_SETUP_TOKEN' ? <><code>ADMIN_SETUP_TOKEN</code>: valor aleatorio de al menos 32 caracteres. Después reinicia <strong>API Server</strong> y vuelve aquí para crear la primera cuenta de administración.</> : <><code>SESSION_SECRET</code>: valor aleatorio de al menos 32 caracteres, distinto del token de configuración. Después reinicia <strong>API Server</strong>.</>}</li>)}</ul></div></div> :
+        isSetup && status.isError ? <div className="notice notice-error" role="alert">{errorText(status.error, 'No pudimos verificar la configuración. Comprueba que API Server esté activo, que PostgreSQL esté disponible y que DATABASE_URL esté configurada.')}</div> :
         isSetup && status.isLoading ? <div className="skeleton-block" aria-label="Comprobando configuración" /> :
         isSetup && !status.data?.setupRequired ? <div className="notice" role="status"><ShieldCheck size={19} /><div>La configuración inicial ya se completó. <Link href="/ingresar" className="inline-link">Ve a ingresar.</Link></div></div> :
         <form onSubmit={submit} className="auth-form">
@@ -217,19 +217,92 @@ function FamilyHome() {
   const user = useGetCurrentUser({ query: { queryKey: getGetCurrentUserQueryKey(), retry: false } });
   return <FamilyShell currentTitle="Inicio"><div className="content-area page-enter">
     <div className="welcome-banner"><div><span className="eyebrow">QUÉ BUENO TENERTE AQUÍ</span><h1 className="serif">Este espacio también<br />es tuyo.</h1><p>Hola, {user.data?.username}. Aquí empieza nuestra historia compartida.</p></div><div className="banner-art"><Sprout size={104} strokeWidth={1} /></div></div>
-    <div className="section-heading"><div><span className="eyebrow">UN LUGAR PARA CADA RECUERDO</span><h2 className="serif">Lo que iremos reuniendo</h2></div><span className="small-note">En su momento, juntos.</span></div>
-    <div className="module-grid">{moduleRoutes.map((mod, i) => { const Icon = mod.icon; return <Link href={mod.path} className={`module-card module-${i}`} key={mod.path}><span className="module-icon"><Icon size={22} /></span><span className="module-title">{mod.title}</span><span className="module-description">{mod.description}</span><span className="module-status">PRÓXIMAMENTE <ArrowRight size={14} /></span></Link>; })}</div>
+    <div className="section-heading"><div><span className="eyebrow">UN LUGAR PARA CADA RECUERDO</span><h2 className="serif">Lo que compartimos</h2></div><span className="small-note">Un espacio vivo para compartir.</span></div>
+    <div className="module-grid">{moduleRoutes.map((mod, i) => { const Icon = mod.icon; return <Link href={mod.path} className={`module-card module-${i}`} key={mod.path}><span className="module-icon"><Icon size={22} /></span><span className="module-title">{mod.title}</span><span className="module-description">{mod.description}</span><span className="module-status">ENTRAR <ArrowRight size={14} /></span></Link>; })}</div>
     <div className="gentle-note"><span className="note-icon"><FileText size={19} /></span><p><b>Sin prisa.</b> Este lugar irá tomando forma cuando la familia esté lista para compartir.</p></div>
   </div></FamilyShell>;
 }
 
-function FutureModule({ path }: { path: string }) {
+type Person = { id: string; fullName: string; birthDate: string | null; deathDate: string | null; notes: string | null };
+type Relationship = { id: string; personId: string; relatedPersonId: string; relationshipType: string };
+type Story = { id: string; title: string; body: string; eventDate: string | null };
+type FamilyEvent = { id: string; title: string; description: string | null; eventDate: string; eventType: string };
+
+function ContentModule({ path }: { path: string }) {
   const mod = moduleRoutes.find(item => item.path === path)!;
-  const Icon = mod.icon;
-  return <FamilyShell currentTitle={mod.title}><div className="future-wrap page-enter">
-    <div className="future-overline"><span className="eyebrow">UN CAPÍTULO POR ABRIR</span><span className="coming-badge"><Clock3 size={14} /> Próximamente</span></div>
-    <div className="future-content"><div className="future-symbol"><Icon size={42} strokeWidth={1.3} /></div><h1 className="serif">{mod.title}</h1><p>{mod.description}</p><div className="future-divider" /><p className="future-small">Este espacio todavía está vacío. Lo llenaremos en familia, cuando llegue el momento.</p><Link href="/familia" className="btn btn-soft"><ArrowRight className="arrow-back" size={16} /> Volver al inicio familiar</Link></div>
-    <div className="future-abstract" aria-hidden="true"><div /><div /><div /><span>NH</span></div>
+  const [items, setItems] = useState<any[]>([]);
+  const [relationships, setRelationships] = useState<Relationship[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [personId, setPersonId] = useState('');
+  const [relatedPersonId, setRelatedPersonId] = useState('');
+  const [relationshipType, setRelationshipType] = useState('parent');
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [date, setDate] = useState('');
+  const [description, setDescription] = useState('');
+  const [eventType, setEventType] = useState('other');
+  const [fullName, setFullName] = useState('');
+  const [birthDate, setBirthDate] = useState('');
+  const [deathDate, setDeathDate] = useState('');
+  const [notes, setNotes] = useState('');
+  const [saving, setSaving] = useState(false);
+  const api = path === '/arbol' ? '/api/content/people' : path === '/historias' ? '/api/content/stories' : path === '/fechas' ? '/api/content/events' : '/api/content/photos';
+  const load = async () => {
+    if (path === '/fotos') { setLoading(false); return; }
+    setLoading(true); setError('');
+    try {
+      const response = await fetch(api, { credentials: 'include' });
+      if (!response.ok) throw new Error(response.status === 401 ? 'Tu sesión terminó. Vuelve a ingresar.' : 'No pudimos cargar la información.');
+      const data = await response.json();
+      if (path === '/arbol') { setItems(data.people ?? []); setRelationships(data.relationships ?? []); }
+      else setItems(data);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Ocurrió un error.'); }
+    finally { setLoading(false); }
+  };
+  useEffect(() => { void load(); }, [path]);
+  const reset = () => { setEditingId(null); setTitle(''); setBody(''); setDate(''); setDescription(''); setEventType('other'); setFullName(''); setBirthDate(''); setDeathDate(''); setNotes(''); setError(''); setFormOpen(false); };
+  const openNew = () => { reset(); setFormOpen(true); };
+  const editItem = (item: any) => {
+    setEditingId(item.id); setError(''); setFormOpen(true);
+    if (path === '/arbol') { setFullName(item.fullName); setBirthDate(item.birthDate ?? ''); setDeathDate(item.deathDate ?? ''); setNotes(item.notes ?? ''); }
+    else { setTitle(item.title); setBody(item.body ?? ''); setDate(item.eventDate ?? ''); setDescription(item.description ?? ''); setEventType(item.eventType ?? 'other'); }
+  };
+  const save = async (e: FormEvent) => {
+    e.preventDefault(); setSaving(true); setError(''); setNotice('');
+    const payload = path === '/arbol' ? { fullName, birthDate: birthDate || null, deathDate: deathDate || null, notes } : path === '/historias' ? { title, body, eventDate: date || null } : { title, description, eventDate: date, eventType };
+    try {
+      const response = await fetch(`${api}${editingId ? `/${editingId}` : ''}`, { method: editingId ? 'PATCH' : 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'No se pudo guardar.');
+      reset(); setNotice('La información se guardó correctamente.'); await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo guardar.'); }
+    finally { setSaving(false); }
+  };
+  const remove = async (id: string) => {
+    if (!window.confirm('¿Seguro que deseas eliminar este registro?')) return;
+    try { const response = await fetch(`${api}/${id}`, { method: 'DELETE', credentials: 'include' }); if (!response.ok) { const data = await response.json().catch(() => ({})); throw new Error(data.error || 'No se pudo eliminar.'); } setNotice('Registro eliminado.'); await load(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'No se pudo eliminar.'); }
+  };
+  const addRelationship = async (e: FormEvent) => {
+    e.preventDefault(); setError('');
+    try { const response = await fetch('/api/content/relationships', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ personId, relatedPersonId, relationshipType }) }); const data = await response.json().catch(() => ({})); if (!response.ok) throw new Error(data.error || 'No se pudo añadir el vínculo.'); setPersonId(''); setRelatedPersonId(''); await load(); setNotice('Vínculo familiar añadido.'); }
+    catch (e) { setError(e instanceof Error ? e.message : 'No se pudo añadir el vínculo.'); }
+  };
+  const personName = (id: string) => (items as Person[]).find(p => p.id === id)?.fullName ?? 'Persona';
+  return <FamilyShell currentTitle={mod.title}><div className="content-area page-enter">
+    <div className="module-page-heading"><div><span className="eyebrow">NUESTRA HISTORIA, ENTRE TODOS</span><h1 className="serif">{mod.title}</h1><p>{path === '/arbol' ? 'Añade a nuestros familiares y construye los vínculos que nos unen.' : mod.description}</p></div>{path !== '/fotos' && <button className="btn btn-primary" onClick={openNew}><Plus size={16} /> {path === '/arbol' ? 'Añadir persona' : path === '/historias' ? 'Nueva historia' : 'Añadir fecha'}</button>}</div>
+    {notice && <div className="form-success" role="status">{notice}</div>}{error && !formOpen && <div className="form-error" role="alert">{error} <button className="text-link" onClick={() => void load()}>Reintentar</button></div>}
+    {formOpen && <section className="content-form-card"><div className="content-form-title"><h2 className="serif">{editingId ? 'Editar' : 'Añadir'} {path === '/arbol' ? 'persona' : path === '/historias' ? 'historia' : 'fecha'}</h2><button className="icon-button" onClick={reset} aria-label="Cerrar"><X /></button></div><form className="content-form" onSubmit={save}>
+      {path === '/arbol' ? <><label>Nombre completo<input className="field" value={fullName} onChange={e => setFullName(e.target.value)} minLength={2} maxLength={120} required /></label><div className="content-form-grid"><label>Fecha de nacimiento<input className="field" type="date" value={birthDate} onChange={e => setBirthDate(e.target.value)} /></label><label>Fecha de fallecimiento (si corresponde)<input className="field" type="date" value={deathDate} onChange={e => setDeathDate(e.target.value)} /></label></div><label>Notas familiares<textarea className="field" rows={3} value={notes} onChange={e => setNotes(e.target.value)} maxLength={2000} placeholder="Un detalle que ayude a recordar a esta persona…" /></label></> : path === '/historias' ? <><label>Título<input className="field" value={title} onChange={e => setTitle(e.target.value)} minLength={2} maxLength={160} required /></label><label>Relato<textarea className="field" rows={6} value={body} onChange={e => setBody(e.target.value)} maxLength={20000} required placeholder="Escribe el recuerdo con tus propias palabras…" /></label><label>Fecha del recuerdo (opcional)<input className="field" type="date" value={date} onChange={e => setDate(e.target.value)} /></label></> : <><label>Nombre del acontecimiento<input className="field" value={title} onChange={e => setTitle(e.target.value)} minLength={2} maxLength={160} required /></label><div className="content-form-grid"><label>Fecha<input className="field" type="date" value={date} onChange={e => setDate(e.target.value)} required /></label><label>Tipo<select className="field" value={eventType} onChange={e => setEventType(e.target.value)}><option value="birthday">Cumpleaños</option><option value="anniversary">Aniversario</option><option value="memorial">En memoria</option><option value="other">Otro</option></select></label></div><label>Descripción (opcional)<textarea className="field" rows={3} value={description} onChange={e => setDescription(e.target.value)} maxLength={2000} /></label></>}
+      {error && <div className="form-error" role="alert">{error}</div>}<div className="dialog-actions"><button type="button" className="btn btn-soft" onClick={reset}>Cancelar</button><button className="btn btn-primary" disabled={saving}>{saving ? 'Guardando…' : 'Guardar'}</button></div>
+    </form></section>}
+    {path === '/arbol' && items.length > 1 && <form className="relationship-form" onSubmit={addRelationship}><b>Conectar familiares</b><select className="field" value={personId} onChange={e => setPersonId(e.target.value)} required><option value="">Selecciona una persona</option>{items.map((p: Person) => <option key={p.id} value={p.id}>{p.fullName}</option>)}</select><select className="field" value={relationshipType} onChange={e => setRelationshipType(e.target.value)}><option value="parent">es padre/madre de</option><option value="child">es hijo/a de</option><option value="spouse">es pareja de</option><option value="sibling">es hermano/a de</option></select><select className="field" value={relatedPersonId} onChange={e => setRelatedPersonId(e.target.value)} required><option value="">Con otra persona</option>{items.filter((p: Person) => p.id !== personId).map((p: Person) => <option key={p.id} value={p.id}>{p.fullName}</option>)}</select><button className="btn btn-soft" disabled={!personId || !relatedPersonId}>Añadir vínculo</button></form>}
+    {loading ? <div className="loading-skeleton" /> : path === '/fotos' ? <section className="empty-content"><div className="empty-icon"><Camera /></div><h2 className="serif">Un álbum que construiremos juntos.</h2><p>La galería está preparada en el proyecto, pero antes de subir imágenes hay que activar el almacenamiento privado de fotografías. Así solo podrán verlas las personas que hayan iniciado sesión.</p></section> : items.length === 0 ? <section className="empty-content"><div className="empty-icon">{path === '/arbol' ? <TreeDeciduous /> : path === '/historias' ? <BookOpen /> : <CalendarDays />}</div><h2 className="serif">Todavía no hemos añadido {path === '/arbol' ? 'personas' : path === '/historias' ? 'historias' : 'fechas'}.</h2><p>Este espacio se irá llenando con los recuerdos y aportes de la familia.</p></section> : path === '/arbol' ? <div className="people-grid">{items.map((p: Person) => <article className="content-item person-card" key={p.id}><div className="person-avatar"><UserRound /></div><h3>{p.fullName}</h3><p>{p.birthDate ? `Nacimiento: ${formatDate(p.birthDate)}` : 'Fecha de nacimiento no indicada'}{p.deathDate ? ` · Fallecimiento: ${formatDate(p.deathDate)}` : ''}</p>{p.notes && <p className="item-body">{p.notes}</p>}<div className="item-actions"><button className="text-link" onClick={() => editItem(p)}><Pencil size={14} /> Editar</button><button className="text-link danger-link" onClick={() => void remove(p.id)}>Eliminar</button></div></article>)}</div> : <div className="content-list">{items.map((item: any) => <article className="content-item" key={item.id}><div className="item-meta">{path === '/historias' ? item.eventDate ? formatDate(item.eventDate) : 'Recuerdo familiar' : `${formatDate(item.eventDate)} · ${({ birthday: 'Cumpleaños', anniversary: 'Aniversario', memorial: 'En memoria', other: 'Acontecimiento' } as Record<string,string>)[item.eventType] ?? 'Acontecimiento'}`}</div><h3>{item.title}</h3><p className="item-body">{path === '/historias' ? item.body : item.description}</p><div className="item-actions"><button className="text-link" onClick={() => editItem(item)}><Pencil size={14} /> Editar</button><button className="text-link danger-link" onClick={() => void remove(item.id)}>Eliminar</button></div></article>)}</div>}
+    {path === '/arbol' && relationships.length > 0 && <section className="relationships-list"><h2 className="serif">Vínculos añadidos</h2>{relationships.map(r => <p key={r.id}>{personName(r.personId)} — {({ parent: 'es padre/madre de', child: 'es hijo/a de', spouse: 'es pareja de', sibling: 'es hermano/a de' } as Record<string,string>)[r.relationshipType]} — {personName(r.relatedPersonId)}</p>)}</section>}
   </div></FamilyShell>;
 }
 
@@ -281,7 +354,7 @@ function AccountsAdmin() {
 }
 
 function formatDate(value: string) {
-  const date = new Date(value);
+  const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00` : value);
   if (Number.isNaN(date.getTime())) return '—';
   return new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', year: 'numeric' }).format(date);
 }
@@ -299,7 +372,7 @@ function AppRouter() {
     <Route path="/ingresar"><AuthPage mode="login" /></Route>
     <Route path="/configurar"><AuthPage mode="setup" /></Route>
     <Route path="/familia"><Protected><FamilyHome /></Protected></Route>
-    {moduleRoutes.map(mod => <Route key={mod.path} path={mod.path}><Protected><FutureModule path={mod.path} /></Protected></Route>)}
+    {moduleRoutes.map(mod => <Route key={mod.path} path={mod.path}><Protected><ContentModule path={mod.path} /></Protected></Route>)}
     <Route path="/administracion"><AccountsAdmin /></Route>
     <Route component={NotFound} />
   </Switch>;
