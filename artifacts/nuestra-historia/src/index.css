@@ -297,3 +297,92 @@ a { color: inherit; text-decoration: none; }
 .relationship-form .btn { white-space:nowrap; }
 .relationship-list { margin:18px 0 0; padding:14px 0 0 19px; border-top:1px solid #e3dacb; color:#697466; font-size:.8rem; line-height:1.9; }
 @media(max-width:750px) { .relationship-form { grid-template-columns:1fr; }.relationship-form .btn { width:100%; } }
+
+/* Árbol genealógico vertical */
+.family-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 34px;
+  padding: 28px 12px;
+  overflow-x: auto;
+}
+
+.family-tree-generation {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  position: relative;
+}
+
+.family-tree-generation-label {
+  color: var(--muted-foreground, #777);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+.family-tree-generation-people {
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 18px;
+  width: 100%;
+}
+
+.family-tree-person {
+  width: min(100%, 260px);
+  min-width: 210px;
+  padding: 20px;
+  border: 1px solid var(--border, #e5ded4);
+  border-radius: 16px;
+  background: var(--card, #fff);
+  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.06);
+  text-align: center;
+}
+
+.family-tree-person-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 10px;
+  border-radius: 50%;
+  background: #f2e9dc;
+  color: #896b48;
+}
+
+.family-tree-person-main h2 {
+  margin: 0 0 10px;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.family-tree-person-main p {
+  margin: 6px 0;
+  color: var(--muted-foreground, #777);
+  font-size: 13px;
+}
+
+.family-tree-person .family-record-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+@media (max-width: 600px) {
+  .family-tree {
+    padding: 20px 4px;
+  }
+
+  .family-tree-person {
+    width: 100%;
+    max-width: 320px;
+  }
+}
