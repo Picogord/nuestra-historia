@@ -237,6 +237,102 @@ function displayValue(value: unknown) {
   if (/^\d{4}-\d{2}-\d{2}/.test(text)) return new Intl.DateTimeFormat('es', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(`${text.slice(0,10)}T00:00:00Z`));
   return text;
 }
+
+
+function buildFamilyGenerations(
+  people: ContentItem[],
+  relationships: ContentItem[],
+) {
+  const parents = new Map<string, string[]>();
+
+  people.forEach(person => parents.set(person.id, []));
+
+  relationships.forEach(rel => {
+    const personId = String(rel.person_id || '');
+    const relatedId = String(rel.related_person_id || '');
+    const type = String(rel.relationship_type || '');
+
+    if (type === 'parent' && parents.has(relatedId)) {
+      parents.get(relatedId)!.push(personId);
+    }
+
+    if (type === 'child' && parents.has(personId)) {
+      parents.get(personId)!.push(relatedId);
+    }
+  });
+
+  const generations = new Map<string, number>();
+  const maxPasses = people.length + 1;
+
+  // Las personas sin padres registrados comienzan en la primera generación.
+  people.forEach(person => {
+    if ((parents.get(person.id) || []).length === 0) {
+      generations.set(person.id, 0);
+    }
+  });
+
+  // Calcula la generación a partir de los parentescos registrados.
+  for (let pass = 0; pass < maxPasses; pass++) {
+    let changed = false;
+
+    people.forEach(person => {
+      const parentLevels = (parents.get(person.id) || [])
+        .map(id => generations.get(id))
+        .filter((level): level is number => level !== undefined);
+
+      if (parentLevels.length > 0) {
+        const nextLevel = Math.max(...parentLevels) + 1;
+
+        if (generations.get(person.id) !== nextLevel) {
+          generations.set(person.id, nextLevel);
+          changed = true;
+        }
+      }
+    });
+
+    if (!changed) break;
+  }
+
+  // Evita dejar fuera personas sin parentescos o con vínculos incompletos.
+  people.forEach(person => {
+    if (!generations.has(person.id)) {
+      generations.set(person.id, 0);
+    }
+  });
+
+  const grouped = new Map<number, ContentItem[]>();
+
+  people.forEach(person => {
+    const level = generations.get(person.id) || 0;
+    if (!grouped.has(level)) grouped.set(level, []);
+    grouped.get(level)!.push(person);
+  });
+
+  return Array.from(grouped.entries())
+    .sort(([a], [b]) => a - b)
+    .map(([level, members]) => ({ level, members }));
+}
+
+function getSpouseNames(
+  person: ContentItem,
+  people: ContentItem[],
+  relationships: ContentItem[],
+) {
+  const spouseIds = relationships
+    .filter(rel =>
+      rel.relationship_type === 'spouse' &&
+      (rel.person_id === person.id || rel.related_person_id === person.id)
+    )
+    .map(rel =>
+      rel.person_id === person.id ? rel.related_person_id : rel.person_id
+    );
+
+  return people
+    .filter(p => spouseIds.includes(p.id))
+    .map(p => String(p.full_name || ''));
+}
+
+
 function FamilyModule({ path }: { path: string }) {
   const mod = moduleRoutes.find(item => item.path === path)!;
   const moduleKey = mod.module;
@@ -293,13 +389,127 @@ function FamilyModule({ path }: { path: string }) {
     catch (e) { setError(e instanceof Error ? e.message : 'No se pudo eliminar.'); }
   };
   const editable = (item: ContentItem) => user?.role === 'admin' || item.created_by === user?.id;
+
+  const treeGenerations = (() => {
+  const parents = new Map<string, string[]>();
+
+  relationships.forEach(rel => {
+    const type = String(rel.relationship_type);
+    const parentId = type === 'parent'
+      ? rel.person_id
+      : type === 'child'
+        ? rel.related_person_id
+        : null;
+    const childId = type === 'parent'
+      ? rel.related_person_id
+      : type === 'child'
+        ? rel.person_id
+        : null;
+
+    if (parentId && childId) {
+      const current = parents.get(String(childId)) || [];
+      current.push(String(parentId));
+      parents.set(String(childId), current);
+    }
+  });
+
+  const levels = new Map<string, number>();
+  const getLevel = (id: string, visited = new Set<string>()): number => {
+    if (levels.has(id)) return levels.get(id)!;
+    if (visited.has(id)) return 0;
+
+    visited.add(id);
+    const parentIds = parents.get(id) || [];
+    const level = parentIds.length
+      ? Math.max(...parentIds.map(parentId => getLevel(parentId, visited) + 1))
+      : 0;
+
+    levels.set(id, level);
+    return level;
+  };
+
+  items.forEach(person => getLevel(person.id));
+
+  const grouped = new Map<number, ContentItem[]>();
+  items.forEach(person => {
+    const level = levels.get(person.id) || 0;
+    if (!grouped.has(level)) grouped.set(level, []);
+    grouped.get(level)!.push(person);
+  });
+
+  return Array.from(grouped.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([level, people]) => ({ level, people }));
+})();
+  
   return <FamilyShell currentTitle={mod.title}><div className="content-area page-enter family-content-page">
     <div className="admin-heading"><div><span className="eyebrow">MEMORIA COMPARTIDA</span><h1 className="serif">{mod.title}</h1><p>{moduleKey === 'people' ? 'Agrega a las personas que forman parte de nuestra familia.' : mod.description}</p></div><button className="btn btn-primary" onClick={beginAdd}><Plus size={17} /> {moduleKey === 'people' ? 'Agregar persona' : moduleKey === 'stories' ? 'Compartir historia' : moduleKey === 'photos' ? 'Agregar fotografía' : 'Agregar fecha'}</button></div>
     {notice && <div className="notice-inline" role="status"><Check size={17} />{notice}</div>}
     {error && <div className="form-error" role="alert"><AlertCircle size={16}/>{error}<button className="table-action" onClick={() => void load()}>Reintentar</button></div>}
-    {loading ? <div className="account-skeletons"><div/><div/><div/></div> : items.length === 0 ? <div className="empty-accounts"><div className="empty-icon">{moduleKey === 'stories' ? <BookOpen/> : moduleKey === 'photos' ? <Camera/> : moduleKey === 'events' ? <CalendarDays/> : <Users/>}</div><h2 className="serif">Todavía no hay {moduleKey === 'people' ? 'personas registradas' : moduleKey === 'stories' ? 'historias compartidas' : moduleKey === 'photos' ? 'fotografías' : 'fechas guardadas'}.</h2><p>Da el primer paso y agrega un recuerdo para toda la familia.</p><button className="btn btn-primary" onClick={beginAdd}><Plus size={17}/> Agregar el primero</button></div> : <div className={moduleKey === 'photos' ? 'family-photo-grid' : 'family-record-list'}>{items.map(item => <article className="family-record" key={item.id}>
-      {moduleKey === 'photos' && typeof item.image_url === 'string' && <a href={item.image_url} target="_blank" rel="noreferrer"><img className="family-photo" src={item.image_url} alt={String(item.title || 'Fotografía familiar')} /></a>}
-      <div className="family-record-main"><h2>{String(item.title || item.full_name || 'Sin título')}</h2>
+    {loading ? <div className="account-skeletons"><div/><div/><div/></div> : items.length === 0 ? <div className="empty-accounts"><div className="empty-icon">{moduleKey === 'stories' ? <BookOpen/> : moduleKey === 'photos' ? <Camera/> : moduleKey === 'events' ? <CalendarDays/> : <Users/>}</div><h2 className="serif">Todavía no hay {moduleKey === 'people' ? 'personas registradas' : moduleKey === 'stories' ? 'historias compartidas' : moduleKey === 'photos' ? 'fotografías' : 'fechas guardadas'}.</h2><p>Da el primer paso y agrega un recuerdo para toda la familia.</p><button className="btn btn-primary" onClick={beginAdd}><Plus size={17}/> Agregar el primero</button></div> : : moduleKey === 'people' ? (
+  <div className="family-tree">
+    {treeGenerations.map(({ level, people }) => (
+      <section className="family-tree-generation" key={level}>
+        <div className="family-tree-generation-label">
+          Generación {level + 1}
+        </div>
+        <div className="family-tree-generation-people">
+          {people.map(item => (
+            <article className="family-tree-person" key={item.id}>
+              <div className="family-tree-person-main">
+                <span className="family-tree-person-icon">
+                  <Users size={20} />
+                </span>
+                <h2>{String(item.title || item.full_name || 'Sin nombre')}</h2>
+                {item.birth_date && (
+                  <p><b>Nacimiento:</b> {displayValue(item.birth_date)}</p>
+                )}
+                {item.death_date && (
+                  <p><b>Fallecimiento:</b> {displayValue(item.death_date)}</p>
+                )}
+                {item.notes && <p>{String(item.notes)}</p>}
+              </div>
+              <div className="family-record-actions">
+                {editable(item) && (
+                  <button className="table-action" onClick={() => beginEdit(item)}>
+                    <Pencil size={15}/> Editar
+                  </button>
+                )}
+                {user?.role === 'admin' && (
+                  <button className="table-action danger" onClick={() => void remove(item)}>
+                    <Trash2 size={15}/> Eliminar
+                  </button>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+    ))}
+  </div>
+) : (
+  <div className={moduleKey === 'photos' ? 'family-photo-grid' : 'family-record-list'}>
+    {items.map(item => (
+      <article className="family-record" key={item.id}>
+        {moduleKey === 'photos' && typeof item.image_url === 'string' && (
+          <a href={item.image_url} target="_blank" rel="noreferrer">
+            <img className="family-photo" src={item.image_url} alt={String(item.title || 'Fotografía familiar')} />
+          </a>
+        )}
+        <div className="family-record-main">
+          <h2>{String(item.title || item.full_name || 'Sin título')}</h2>
+          {moduleKey === 'stories' && <>{item.event_date && <p className="record-date">{displayValue(item.event_date)}</p>}<p className="record-body">{String(item.content || '')}</p></>}
+          {moduleKey === 'events' && <><p className="record-date">{displayValue(item.event_date)} {item.event_type ? `· ${{birthday:'Cumpleaños',anniversary:'Aniversario',memorial:'Conmemoración',other:'Otro'}[String(item.event_type)] || String(item.event_type)}` : ''}</p>{item.description && <p>{String(item.description)}</p>}</>}
+          {moduleKey === 'photos' && <>{item.description && <p>{String(item.description)}</p>}</>}
+        </div>
+        <div className="family-record-actions">
+          {editable(item) && moduleKey !== 'photos' && <button className="table-action" onClick={() => beginEdit(item)}><Pencil size={15}/> Editar</button>}
+          {user?.role === 'admin' && <button className="table-action danger" onClick={() => void remove(item)}><Trash2 size={15}/> Eliminar</button>}
+        </div>
+      </article>
+    ))}
+  </div>
+)}
       {moduleKey === 'people' && <>{item.birth_date && <p><b>Nacimiento:</b> {displayValue(item.birth_date)}</p>}{item.death_date && <p><b>Fallecimiento:</b> {displayValue(item.death_date)}</p>}{item.notes && <p>{String(item.notes)}</p>}</>}
       {moduleKey === 'stories' && <>{item.event_date && <p className="record-date">{displayValue(item.event_date)}</p>}<p className="record-body">{String(item.content || '')}</p></>}
       {moduleKey === 'events' && <><p className="record-date">{displayValue(item.event_date)} {item.event_type ? `· ${{birthday:'Cumpleaños',anniversary:'Aniversario',memorial:'Conmemoración',other:'Otro'}[String(item.event_type)] || String(item.event_type)}` : ''}</p>{item.description && <p>{String(item.description)}</p>}</>}
