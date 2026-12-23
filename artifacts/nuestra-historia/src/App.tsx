@@ -413,10 +413,10 @@ function FamilyModule({ path }: { path: string }) {
                 <h2>{String(item.title || item.full_name || 'Sin nombre')}</h2>
                 {Boolean(item.birth_date) ? (
                   <p><b>Nacimiento:</b> {displayValue(item.birth_date)}</p>
-                )}
+                ) : null}
                 {Boolean(item.death_date) ? (
                   <p><b>Fallecimiento:</b> {displayValue(item.death_date)}</p>
-                )}
+                ) : null}
                 {Boolean(item.notes) ? <p>{String(item.notes)}</p> : null}
               </div>
               <div className="family-record-actions">
