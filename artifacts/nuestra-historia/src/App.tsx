@@ -390,57 +390,7 @@ function FamilyModule({ path }: { path: string }) {
   };
   const editable = (item: ContentItem) => user?.role === 'admin' || item.created_by === user?.id;
 
-  const treeGenerations = (() => {
-  const parents = new Map<string, string[]>();
-
-  relationships.forEach(rel => {
-    const type = String(rel.relationship_type);
-    const parentId = type === 'parent'
-      ? rel.person_id
-      : type === 'child'
-        ? rel.related_person_id
-        : null;
-    const childId = type === 'parent'
-      ? rel.related_person_id
-      : type === 'child'
-        ? rel.person_id
-        : null;
-
-    if (parentId && childId) {
-      const current = parents.get(String(childId)) || [];
-      current.push(String(parentId));
-      parents.set(String(childId), current);
-    }
-  });
-
-  const levels = new Map<string, number>();
-  const getLevel = (id: string, visited = new Set<string>()): number => {
-    if (levels.has(id)) return levels.get(id)!;
-    if (visited.has(id)) return 0;
-
-    visited.add(id);
-    const parentIds = parents.get(id) || [];
-    const level = parentIds.length
-      ? Math.max(...parentIds.map(parentId => getLevel(parentId, visited) + 1))
-      : 0;
-
-    levels.set(id, level);
-    return level;
-  };
-
-  items.forEach(person => getLevel(person.id));
-
-  const grouped = new Map<number, ContentItem[]>();
-  items.forEach(person => {
-    const level = levels.get(person.id) || 0;
-    if (!grouped.has(level)) grouped.set(level, []);
-    grouped.get(level)!.push(person);
-  });
-
-  return Array.from(grouped.entries())
-    .sort((a, b) => a[0] - b[0])
-    .map(([level, people]) => ({ level, people }));
-})();
+  const treeGenerations = buildFamilyGenerations(items, relationships);
   
   return <FamilyShell currentTitle={mod.title}><div className="content-area page-enter family-content-page">
     <div className="admin-heading"><div><span className="eyebrow">MEMORIA COMPARTIDA</span><h1 className="serif">{mod.title}</h1><p>{moduleKey === 'people' ? 'Agrega a las personas que forman parte de nuestra familia.' : mod.description}</p></div><button className="btn btn-primary" onClick={beginAdd}><Plus size={17} /> {moduleKey === 'people' ? 'Agregar persona' : moduleKey === 'stories' ? 'Compartir historia' : moduleKey === 'photos' ? 'Agregar fotografía' : 'Agregar fecha'}</button></div>
@@ -448,13 +398,13 @@ function FamilyModule({ path }: { path: string }) {
     {error && <div className="form-error" role="alert"><AlertCircle size={16}/>{error}<button className="table-action" onClick={() => void load()}>Reintentar</button></div>}
     {loading ? <div className="account-skeletons"><div/><div/><div/></div> : items.length === 0 ? <div className="empty-accounts"><div className="empty-icon">{moduleKey === 'stories' ? <BookOpen/> : moduleKey === 'photos' ? <Camera/> : moduleKey === 'events' ? <CalendarDays/> : <Users/>}</div><h2 className="serif">Todavía no hay {moduleKey === 'people' ? 'personas registradas' : moduleKey === 'stories' ? 'historias compartidas' : moduleKey === 'photos' ? 'fotografías' : 'fechas guardadas'}.</h2><p>Da el primer paso y agrega un recuerdo para toda la familia.</p><button className="btn btn-primary" onClick={beginAdd}><Plus size={17}/> Agregar el primero</button></div> : moduleKey === 'people' ? (
   <div className="family-tree">
-    {treeGenerations.map(({ level, people }) => (
+    {treeGenerations.map(({ level, members }) => (
       <section className="family-tree-generation" key={level}>
         <div className="family-tree-generation-label">
           Generación {level + 1}
         </div>
         <div className="family-tree-generation-people">
-          {people.map(item => (
+          {members.map(item => (
             <article className="family-tree-person" key={item.id}>
               <div className="family-tree-person-main">
                 <span className="family-tree-person-icon">
