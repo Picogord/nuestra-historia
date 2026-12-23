@@ -41,6 +41,8 @@ function Home() {
     },
   });
 
+  const { data: status, isLoading, isError, refetch } = useGetAuthStatus();
+
   if (current.isLoading) return <LoadingPage />;
   if (current.data) return <Redirect to="/familia" />;
 
