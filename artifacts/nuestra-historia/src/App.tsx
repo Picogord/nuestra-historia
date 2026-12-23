@@ -4,7 +4,7 @@ import { Link, Redirect, Route, Switch, useLocation, Router as WouterRouter } fr
 import {
   ArrowRight, BookOpen, CalendarDays, Camera, Check, ChevronRight, CircleHelp,
   Clock3, FileText, KeyRound, Leaf, LockKeyhole, LogOut, Menu, ShieldCheck,
-  Sprout, TreeDeciduous, Users, X, Plus, Pencil, Trash2, UserRound, AlertCircle,
+  Sprout, TreeDeciduous, Users, X, Plus, Pencil, Trash2, UserRound, AlertCircle, Bell,
 } from 'lucide-react';
 import {
   getGetCurrentUserQueryKey, getListFamilyAccountsQueryKey,
@@ -188,6 +188,7 @@ const navItems = [
   { href: '/fotos', label: 'Fotos', icon: Camera },
   { href: '/fechas', label: 'Fechas', icon: CalendarDays },
   { href: '/arbol', label: 'Árbol familiar', icon: TreeDeciduous },
+  { href: '/actualizaciones', label: 'Actualizaciones', icon: Bell },
 ];
 
 function Protected({ children, admin = false }: { children: ReactNode; admin?: boolean }) {
