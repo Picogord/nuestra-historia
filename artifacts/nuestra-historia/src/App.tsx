@@ -46,7 +46,6 @@ function Home() {
   if (current.isLoading) return <LoadingPage />;
   if (current.data) return <Redirect to="/familia" />;
 
-  const { data: status, isLoading, isError, refetch } = useGetAuthStatus();
   return <main className="home-page paper-grain">
     <Header />
     <section className="hero wrap page-enter">
@@ -86,6 +85,7 @@ function Home() {
     <footer className="home-footer wrap"><Brand /><span>Un espacio para estar cerca, incluso a la distancia.</span></footer>
   </main>;
 }
+
 
 function AuthPage({ mode }: { mode: 'login' | 'setup' }) {
   const isSetup = mode === 'setup';
