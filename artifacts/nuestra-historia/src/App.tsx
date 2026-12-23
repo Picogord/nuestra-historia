@@ -217,7 +217,7 @@ function FamilyShell({ children, currentTitle }: { children: ReactNode; currentT
     client.clear(); setLocation('/');
   } });
   const sidebar = <><div className="side-brand"><Brand dark /></div><div className="sidebar-label">ESPACIO FAMILIAR</div><nav className="side-nav" aria-label="Secciones familiares">{navItems.map(item => {
-    const Icon = item.icon; return <Link key={item.href} href={item.href} className={`nav-link ${location === item.href ? 'active' : ''}`} onClick={() => setMobileOpen(false)}><Icon size={18} /><span>{item.label}</span>{location === item.href && <span className="nav-dot" />}</Link>;
+    const Icon = item.icon; return <Link key={item.href} href={item.href} className={`nav-link ${location === item.href ? 'active' : ''} ${item.href === '/actualizaciones' ? 'updates-nav-link' : ''}`} onClick={() => setMobileOpen(false)}><Icon size={18} /><span>{item.label}</span>{location === item.href && <span className="nav-dot" />}</Link>;
   })}</nav><div className="sidebar-bottom">{user.data?.role === 'admin' && <Link href="/administracion" className={`nav-link ${location === '/administracion' ? 'active' : ''}`}><Users size={18} /><span>Administración</span></Link>}<div className="sidebar-user"><span className="user-avatar"><UserRound size={17} /></span><span className="user-info"><b>{user.data?.username}</b><small>{user.data?.role === 'admin' ? 'Administración' : 'Familia'}</small></span><button className="icon-button sidebar-logout" aria-label="Cerrar sesión" title="Cerrar sesión" onClick={signOut} disabled={logout.isPending}><LogOut size={17} /></button></div></div></>;
   return <div className="app-shell">
     <aside className="sidebar">{sidebar}</aside>
