@@ -187,7 +187,6 @@ const navItems = [
   { href: '/historias', label: 'Historias', icon: BookOpen },
   { href: '/fotos', label: 'Fotos', icon: Camera },
   { href: '/fechas', label: 'Fechas', icon: CalendarDays },
-  { href: '/arbol', label: 'Árbol familiar', icon: TreeDeciduous },
   { href: '/actualizaciones', label: 'Actualizaciones', icon: Bell },
 ];
 
@@ -231,7 +230,7 @@ function FamilyHome() {
   return <FamilyShell currentTitle="Inicio"><div className="content-area page-enter">
     <div className="welcome-banner"><div><span className="eyebrow">QUÉ BUENO TENERTE AQUÍ</span><h1 className="serif">Este espacio también<br />es tuyo.</h1><p>Hola, {user.data?.username}. Aquí empieza nuestra historia compartida.</p></div><div className="banner-art"><Sprout size={104} strokeWidth={1} /></div></div>
     <div className="section-heading"><div><span className="eyebrow">UN LUGAR PARA CADA RECUERDO</span><h2 className="serif">Lo que iremos reuniendo</h2></div><span className="small-note">Cada aporte construye nuestra memoria.</span></div>
-    <div className="module-grid">{moduleRoutes.map((mod, i) => { const Icon = mod.icon; return <Link href={mod.path} className={`module-card module-${i}`} key={mod.path}><span className="module-icon"><Icon size={22} /></span><span className="module-title">{mod.title}</span><span className="module-description">{mod.description}</span><span className="module-status">ABRIR MÓDULO <ArrowRight size={14} /></span></Link>; })}</div>
+    <div className="module-grid">{moduleRoutes.filter(mod => mod.path !== '/arbol').map((mod, i) => { const Icon = mod.icon; return <Link href={mod.path} className={`module-card module-${i}`} key={mod.path}><span className="module-icon"><Icon size={22} /></span><span className="module-title">{mod.title}</span><span className="module-description">{mod.description}</span><span className="module-status">ABRIR MÓDULO <ArrowRight size={14} /></span></Link>; })}</div>
     <div className="gentle-note"><span className="note-icon"><FileText size={19} /></span><p><b>Entre todos.</b> Cada familiar puede aportar recuerdos y datos. La administración cuida el espacio.</p></div>
   </div></FamilyShell>;
 }
@@ -853,7 +852,7 @@ function AppRouter() {
     <Route path="/configurar"><AuthPage mode="setup" /></Route>
     <Route path="/familia"><Protected><FamilyHome /></Protected></Route>
     <Route path="/actualizaciones"><Protected><FamilyUpdates /></Protected></Route>
-    {moduleRoutes.map(mod => <Route key={mod.path} path={mod.path}><Protected><FamilyModule path={mod.path} /></Protected></Route>)}
+    {moduleRoutes.map(mod => <Route key={mod.path} path={mod.path}><Protected admin={mod.path === '/arbol'}><FamilyModule path={mod.path} /></Protected></Route>)}
     <Route path="/administracion"><AccountsAdmin /></Route>
     <Route component={NotFound} />
   </Switch>;
