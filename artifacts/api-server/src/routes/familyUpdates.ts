@@ -1,5 +1,6 @@
 import { Router, type IRouter, type Response } from "express";
 import { pool } from "@workspace/db";
+import { sendFamilyPush } from "../lib/familyPush";
 import {
   requireFamilyAuth,
   requireFamilyAdmin,
@@ -49,13 +50,28 @@ router.post(
     }
 
     try {
-      const result = await pool.query(
+            const result = await pool.query(
         `INSERT INTO family_updates (title, body, created_by_account_id)
          VALUES ($1, $2, $3)
          RETURNING *`,
         [title.trim(), body.trim(), res.locals.familyUser.id],
       );
-      res.status(201).json(result.rows[0]);
+
+      const update = result.rows[0];
+
+      res.status(201).json(update);
+
+      try {
+        await sendFamilyPush(
+          `Nueva actualización: ${update.title}`,
+          update.body,
+        );
+      } catch (error) {
+        console.error(
+          "[family-push] Error al enviar las notificaciones:",
+          error,
+        );
+      }
     } catch {
       handleError(res);
     }
