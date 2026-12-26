@@ -188,6 +188,7 @@ const navItems = [
   { href: '/fotos', label: 'Fotos', icon: Camera },
   { href: '/fechas', label: 'Fechas', icon: CalendarDays },
   { href: '/actualizaciones', label: 'Actualizaciones', icon: Bell },
+  { href: '/diccionario', label: 'Diccionario familiar', icon: BookOpen },
 ];
 
 function Protected({ children, admin = false }: { children: ReactNode; admin?: boolean }) {
@@ -1241,6 +1242,7 @@ function AppRouter() {
     <Route path="/configurar"><AuthPage mode="setup" /></Route>
     <Route path="/familia"><Protected><FamilyHome /></Protected></Route>
     <Route path="/actualizaciones"><Protected><FamilyUpdates /></Protected></Route>
+    <Route path="/diccionario"><Protected><FamilyDictionary /></Protected></Route>
     {moduleRoutes.map(mod => <Route key={mod.path} path={mod.path}><Protected admin={mod.path === '/arbol'}><FamilyModule path={mod.path} /></Protected></Route>)}
     <Route path="/administracion"><AccountsAdmin /></Route>
     <Route component={NotFound} />
