@@ -466,7 +466,13 @@ function FamilyModule({ path }: { path: string }) {
         )}
         <div className="family-record-main">
           <h2>{String(item.title || item.full_name || 'Sin título')}</h2>
-          {moduleKey === 'stories' && <>{item.event_date && <p className="record-date">{displayValue(item.event_date)}</p>}<p className="record-body">{String(item.content || '')}</p></>}
+          {moduleKey === 'stories' && <>
+  {item.event_date && <p className="record-date">{displayValue(item.event_date)}</p>}
+  {item.author_username && (
+    <p className="record-date">Publicado por: {String(item.author_username)}</p>
+  )}
+  <p className="record-body">{String(item.content || '')}</p>
+</>}
           {moduleKey === 'events' && <><p className="record-date">{displayValue(item.event_date)} {item.event_type ? `· ${{birthday:'Cumpleaños',anniversary:'Aniversario',memorial:'Conmemoración',other:'Otro'}[String(item.event_type)] || String(item.event_type)}` : ''}</p>{item.description && <p>{String(item.description)}</p>}</>}
           {moduleKey === 'photos' && <>{item.description && <p>{String(item.description)}</p>}</>}
         </div>
