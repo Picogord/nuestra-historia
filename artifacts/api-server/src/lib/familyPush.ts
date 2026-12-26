@@ -1,4 +1,4 @@
-import webPush from "web-push";
+import * as webPush from "web-push";
 import { pool } from "@workspace/db";
 
 const publicKey = process.env.VAPID_PUBLIC_KEY;
