@@ -180,8 +180,10 @@ const moduleRoutes = [
   { path: '/historias', title: 'Historias', description: 'Palabras, relatos y recuerdos compartidos.', icon: BookOpen, module: 'stories' },
   { path: '/fotos', title: 'Fotos', description: 'Nuestra galería privada de fotografías familiares.', icon: Camera, module: 'photos' },
   { path: '/fechas', title: 'Fechas', description: 'Cumpleaños, aniversarios y fechas que queremos recordar.', icon: CalendarDays, module: 'events' },
+  { path: '/diccionario', title: 'Diccionario familiar', description: 'Palabras y expresiones que forman parte de nuestra historia.', icon: BookOpen, module: 'dictionary' },
   { path: '/arbol', title: 'Árbol familiar', description: 'Personas, generaciones y vínculos que nos unen.', icon: TreeDeciduous, module: 'people' },
 ];
+
 const navItems = [
   { href: '/familia', label: 'Inicio familiar', icon: Sprout },
   { href: '/historias', label: 'Historias', icon: BookOpen },
