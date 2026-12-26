@@ -785,6 +785,395 @@ function FamilyUpdates() {
 }
 
 
+type DictionaryItem = {
+  id: string;
+  word: string;
+  meaning: string;
+  example: string;
+  origin: string;
+  author_username: string | null;
+  is_archived: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+function FamilyDictionary() {
+  const user = useGetCurrentUser({
+    query: {
+      queryKey: getGetCurrentUserQueryKey(),
+      retry: false,
+    },
+  });
+
+  const isAdmin = user.data?.role === 'admin';
+
+  const [items, setItems] = useState<DictionaryItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [search, setSearch] = useState('');
+  const [editing, setEditing] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+
+  const [word, setWord] = useState('');
+  const [meaning, setMeaning] = useState('');
+  const [example, setExample] = useState('');
+  const [origin, setOrigin] = useState('');
+
+  const load = async () => {
+    setLoading(true);
+    setError('');
+
+    try {
+      const response = await fetch('/api/family-dictionary', {
+        credentials: 'include',
+      });
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data?.error || 'No se pudo cargar el diccionario.');
+      }
+
+      setItems(Array.isArray(data.items) ? data.items : []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo cargar el diccionario.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const resetForm = () => {
+    setEditing(null);
+    setWord('');
+    setMeaning('');
+    setExample('');
+    setOrigin('');
+    setError('');
+  };
+
+  const beginAdd = () => {
+    resetForm();
+    setNotice('');
+    setFormOpen(true);
+  };
+
+  const beginEdit = (item: DictionaryItem) => {
+    setEditing(item.id);
+    setWord(item.word);
+    setMeaning(item.meaning);
+    setExample(item.example);
+    setOrigin(item.origin);
+    setError('');
+    setNotice('');
+    setFormOpen(true);
+  };
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    setError('');
+    setNotice('');
+
+    if (!word.trim() || !meaning.trim() || !example.trim() || !origin.trim()) {
+      setError('Completa los cuatro campos antes de continuar.');
+      return;
+    }
+
+    setSaving(true);
+
+    try {
+      const response = await fetch(
+        editing
+          ? `/api/family-dictionary/${editing}`
+          : '/api/family-dictionary',
+        {
+          method: editing ? 'PATCH' : 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            word: word.trim(),
+            meaning: meaning.trim(),
+            example: example.trim(),
+            origin: origin.trim(),
+          }),
+        },
+      );
+
+      const data = response.status === 204 ? null : await response.json();
+
+      if (!response.ok) {
+        throw new Error(data?.error || 'No se pudo guardar la entrada.');
+      }
+
+      setFormOpen(false);
+      resetForm();
+      setNotice(editing
+        ? 'La entrada se corrigió correctamente.'
+        : '¡La palabra se incorporó al diccionario!');
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo guardar la entrada.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const archive = async (item: DictionaryItem) => {
+    if (!window.confirm(`¿Retirar «${item.word}» del diccionario? La entrada quedará conservada en el registro de administración.`)) {
+      return;
+    }
+
+    setError('');
+    setNotice('');
+
+    try {
+      const response = await fetch(`/api/family-dictionary/${item.id}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data?.error || 'No se pudo retirar la entrada.');
+      }
+
+      setNotice('La entrada se retiró del diccionario.');
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo retirar la entrada.');
+    }
+  };
+
+  const visibleItems = items.filter(item => {
+    const term = search.trim().toLocaleLowerCase('es');
+    if (!term) return true;
+
+    return [
+      item.word,
+      item.meaning,
+      item.example,
+      item.origin,
+      item.author_username || '',
+    ].some(value => value.toLocaleLowerCase('es').includes(term));
+  });
+
+  return (
+    <FamilyShell currentTitle="Diccionario familiar">
+      <div className="content-area page-enter family-updates-page">
+        <div className="admin-heading">
+          <div>
+            <span className="eyebrow">LAS PALABRAS QUE NOS IDENTIFICAN</span>
+            <h1 className="serif">Diccionario familiar</h1>
+            <p>Expresiones, palabras y dichos que forman parte de nuestra historia.</p>
+          </div>
+
+          <button className="btn btn-primary" onClick={beginAdd}>
+            <Plus size={17} /> Añadir palabra
+          </button>
+        </div>
+
+        {notice && (
+          <div className="notice-inline" role="status">
+            <Check size={17} /> {notice}
+            <button className="icon-button" onClick={() => setNotice('')} aria-label="Cerrar aviso">
+              <X size={16} />
+            </button>
+          </div>
+        )}
+
+        {error && (
+          <div className="form-error" role="alert">
+            <AlertCircle size={16} /> {error}
+            <button className="table-action" onClick={() => void load()}>
+              Reintentar
+            </button>
+          </div>
+        )}
+
+        <div className="dictionary-search" style={{ margin: '24px 0' }}>
+          <input
+            className="field"
+            type="search"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Buscar una palabra, expresión o significado..."
+            aria-label="Buscar en el diccionario"
+          />
+        </div>
+
+        {loading ? (
+          <div className="account-skeletons">
+            <div /><div /><div />
+          </div>
+        ) : visibleItems.length === 0 ? (
+          <div className="empty-accounts">
+            <div className="empty-icon"><BookOpen /></div>
+            <h2 className="serif">
+              {search ? 'No encontramos coincidencias.' : 'Todavía no hay palabras.'}
+            </h2>
+            <p>
+              {search
+                ? 'Prueba con otra palabra o expresión.'
+                : 'Entre todos podemos recuperar esas palabras que nos recuerdan a nuestra familia.'}
+            </p>
+            {!search && (
+              <button className="btn btn-primary" onClick={beginAdd}>
+                <Plus size={17} /> Añadir la primera palabra
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="family-updates-list">
+            {visibleItems.map(item => (
+              <article className="family-update-card" key={item.id}>
+                <div className="family-update-date">
+                  <BookOpen size={14} /> DICCIONARIO FAMILIAR
+                  {item.updated_at !== item.created_at && <span> · Corregida</span>}
+                </div>
+
+                <h2 className="serif">{item.word}</h2>
+
+                <p><b>Significado</b></p>
+                <p className="family-update-body">{item.meaning}</p>
+
+                <p><b>Ejemplo de uso</b></p>
+                <p className="family-update-body">{item.example}</p>
+
+                <p><b>Quién la decía o de dónde viene</b></p>
+                <p className="family-update-body">{item.origin}</p>
+
+                <div className="family-update-date">
+                  Aportada por {item.author_username || 'Familiar'}
+                </div>
+
+                {isAdmin && (
+                  <div className="family-record-actions">
+                    <button className="table-action" onClick={() => beginEdit(item)}>
+                      <Pencil size={15} /> Corregir
+                    </button>
+                    {!item.is_archived && (
+                      <button className="table-action danger" onClick={() => void archive(item)}>
+                        <Trash2 size={15} /> Retirar
+                      </button>
+                    )}
+                    {item.is_archived && <span className="admin-footnote">Entrada retirada</span>}
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+
+        {formOpen && (
+          <div
+            className="dialog-backdrop"
+            role="presentation"
+            onMouseDown={e => {
+              if (e.target === e.currentTarget && !saving) setFormOpen(false);
+            }}
+          >
+            <section className="dialog" role="dialog" aria-modal="true" aria-labelledby="dictionary-dialog-title">
+              <button
+                className="dialog-close icon-button"
+                onClick={() => setFormOpen(false)}
+                aria-label="Cerrar"
+                disabled={saving}
+              >
+                <X />
+              </button>
+
+              <span className="eyebrow">
+                {editing ? 'CORREGIR ENTRADA' : 'APORTACIÓN FAMILIAR'}
+              </span>
+
+              <h2 className="serif" id="dictionary-dialog-title">
+                {editing ? 'Corregir palabra' : 'Compartir una palabra'}
+              </h2>
+
+              <form className="auth-form" onSubmit={save}>
+                <label>
+                  Palabra o expresión
+                  <input
+                    className="field"
+                    value={word}
+                    onChange={e => setWord(e.target.value)}
+                    maxLength={100}
+                    required
+                    placeholder="Ej. ¡Qué barbaridad!"
+                  />
+                </label>
+
+                <label>
+                  Significado
+                  <textarea
+                    className="field"
+                    rows={3}
+                    value={meaning}
+                    onChange={e => setMeaning(e.target.value)}
+                    maxLength={3000}
+                    required
+                    placeholder="¿Qué quiere decir esta expresión?"
+                  />
+                </label>
+
+                <label>
+                  Ejemplo de cómo se utiliza
+                  <textarea
+                    className="field"
+                    rows={3}
+                    value={example}
+                    onChange={e => setExample(e.target.value)}
+                    maxLength={1500}
+                    required
+                    placeholder="Escribe una frase en la que se use..."
+                  />
+                </label>
+
+                <label>
+                  Quién la decía o de dónde viene
+                  <textarea
+                    className="field"
+                    rows={3}
+                    value={origin}
+                    onChange={e => setOrigin(e.target.value)}
+                    maxLength={1000}
+                    required
+                    placeholder="¿Qué familiar la decía? ¿De dónde procede?"
+                  />
+                </label>
+
+                <p className="admin-footnote">
+                  La aportación quedará asociada automáticamente a tu cuenta familiar.
+                </p>
+
+                {error && <div className="form-error" role="alert">{error}</div>}
+
+                <div className="dialog-actions">
+                  <button
+                    type="button"
+                    className="btn btn-soft"
+                    onClick={() => setFormOpen(false)}
+                    disabled={saving}
+                  >
+                    Cancelar
+                  </button>
+                  <button className="btn btn-primary" type="submit" disabled={saving}>
+                    {saving ? 'Guardando…' : editing ? 'Guardar corrección' : 'Publicar palabra'}
+                  </button>
+                </div>
+              </form>
+            </section>
+          </div>
+        )}
+      </div>
+    </FamilyShell>
+  );
+}
+
 function AccountsAdmin() {
   const client = useQueryClient();
   const current = useGetCurrentUser({ query: { queryKey: getGetCurrentUserQueryKey(), retry: false } });
