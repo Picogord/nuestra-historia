@@ -1077,7 +1077,7 @@ function FamilyDictionary() {
               if (e.target === e.currentTarget && !saving) setFormOpen(false);
             }}
           >
-            <section className="dialog" role="dialog" aria-modal="true" aria-labelledby="dictionary-dialog-title">
+            <section className="dialog dictionary-dialog" role="dialog" aria-modal="true" aria-labelledby="dictionary-dialog-title">
               <button
                 className="dialog-close icon-button"
                 onClick={() => setFormOpen(false)}
