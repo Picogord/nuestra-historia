@@ -73,7 +73,15 @@ router.get("/family-content/:module", requireFamilyAuth, async (req, res) => {
   const name = moduleName(req.params.module);
   if (!name) { res.status(404).json({ error: "Módulo no encontrado." }); return; }
   try {
-    const result = await pool.query(`SELECT * FROM ${TABLES[name]} ORDER BY created_at DESC`);
+    const result = name === "stories"
+  ? await pool.query(
+      `SELECT stories.*, accounts.username AS author_username
+       FROM ${TABLES[name]} stories
+       LEFT JOIN family_accounts accounts
+       ON accounts.id = stories.${OWNER[name]}
+       ORDER BY stories.created_at DESC`
+    )
+  : await pool.query(`SELECT * FROM ${TABLES[name]} ORDER BY created_at DESC`);
     if (name === "photos") {
       const items = await Promise.all(result.rows.map(async (row) => ({ ...row, created_by: row[OWNER[name]], image_url: await signedPhotoUrl(row.storage_path) })));
       res.json({ items }); return;
