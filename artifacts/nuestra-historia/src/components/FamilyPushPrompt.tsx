@@ -139,7 +139,7 @@ export default function FamilyPushPrompt({ accountId }: Props) {
       if (!subscription) {
         subscription = await registration.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: decodeVapidKey(keyData.publicKey),
+          applicationServerKey: decodeVapidKey(keyData.publicKey).buffer as ArrayBuffer,
         });
       }
 
