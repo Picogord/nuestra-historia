@@ -4,6 +4,7 @@ import familyAccountsRouter from "./familyAccounts";
 import healthRouter from "./health";
 import familyContentRouter from "./familyContent";
 import familyUpdatesRouter from "./familyUpdates";
+import familyDictionaryRouter from "./familyDictionary";
 
 const router: IRouter = Router();
 
@@ -12,5 +13,6 @@ router.use(authRouter);
 router.use(familyAccountsRouter);
 router.use(familyContentRouter);
 router.use(familyUpdatesRouter);
+router.use(familyDictionaryRouter);
 
 export default router;
