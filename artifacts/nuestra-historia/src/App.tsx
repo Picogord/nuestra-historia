@@ -12,6 +12,7 @@ import {
   useListFamilyAccounts, useLogin, useLogout, useSetupAdmin, useUpdateFamilyAccount,
 } from '@workspace/api-client-react';
 import type { FamilyAccount } from '@workspace/api-client-react';
+import FamilyPushPrompt from './components/FamilyPushPrompt';
 
 const queryClient = new QueryClient();
 
@@ -224,7 +225,9 @@ function FamilyShell({ children, currentTitle }: { children: ReactNode; currentT
   return <div className="app-shell">
     <aside className="sidebar">{sidebar}</aside>
     {mobileOpen && <div className="mobile-overlay" onClick={() => setMobileOpen(false)}><aside className="sidebar mobile-sidebar" onClick={e => e.stopPropagation()}><button className="mobile-close icon-button" onClick={() => setMobileOpen(false)} aria-label="Cerrar menú"><X /></button>{sidebar}</aside></div>}
-    <main className="shell-main"><header className="shell-topbar"><button className="icon-button mobile-menu" onClick={() => setMobileOpen(true)} aria-label="Abrir menú"><Menu /></button><div className="crumb"><span>Espacio familiar</span><ChevronRight size={14} /><b>{currentTitle}</b></div><div className="topbar-right"><span className="privacy-pill"><LockKeyhole size={13} /> Privado</span><span className="top-avatar">{user.data?.username?.slice(0,1).toUpperCase()}</span></div></header>{children}<footer className="shell-footer"><span>Una historia compartida, cuidada entre todos.</span><Leaf size={15} /></footer></main>
+    <main className="shell-main">
+      {user.data?.id && <FamilyPushPrompt accountId={user.data.id} />}
+      <header className="shell-topbar"><button className="icon-button mobile-menu" onClick={() => setMobileOpen(true)} aria-label="Abrir menú"><Menu /></button><div className="crumb"><span>Espacio familiar</span><ChevronRight size={14} /><b>{currentTitle}</b></div><div className="topbar-right"><span className="privacy-pill"><LockKeyhole size={13} /> Privado</span><span className="top-avatar">{user.data?.username?.slice(0,1).toUpperCase()}</span></div></header>{children}<footer className="shell-footer"><span>Una historia compartida, cuidada entre todos.</span><Leaf size={15} /></footer></main>
   </div>;
 }
 
