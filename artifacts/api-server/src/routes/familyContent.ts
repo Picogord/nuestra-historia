@@ -54,6 +54,7 @@ function validBody(body: unknown, fields: { input: string; column: string }[]) {
   return result;
 }
 function fail(res: Response, error: unknown) {
+  console.error("[family-content] operation failed:", error instanceof Error ? error.message : String(error));
   const message = error instanceof Error && error.message.startsWith("Falta configurar") ? error.message : "No se pudo completar la operación. Revisa la conexión e inténtalo de nuevo.";
   res.status(500).json({ error: message });
 }
