@@ -1,0 +1,21 @@
+{
+  "id": "/",
+  "name": "Nuestra Historia",
+  "short_name": "Nuestra Historia",
+  "description": "Un espacio privado para reunir las historias, recuerdos y momentos importantes de la familia.",
+  "lang": "es",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#FF3C00",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
